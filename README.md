@@ -16,10 +16,28 @@ Grab the latest **`SyncSound.exe`** from the
 Just download and double-click.
 
 > **Windows 10/11, 64-bit only.**
->
-> On first launch Windows may show *"Windows protected your PC"* (because the app
-> isn't code-signed). Click **More info → Run anyway**. Your antivirus may also
-> flag it once — this is a common false positive for this kind of bundled app.
+
+### ⚠️ If Windows blocks it
+
+SyncSound is free and open-source but **not code-signed**, so Windows may warn
+about it. What you see depends on your security settings:
+
+- **"Windows protected your PC" (SmartScreen)** — has a way through:
+  click **More info → Run anyway**.
+
+- **"Smart App Control blocked an app that may be unsafe"** — this is a stricter
+  Windows 11 feature with **no "Run anyway" button**. It blocks any app it can't
+  verify by publisher signature. If you see this, you have two options:
+  1. **Run from source instead** (recommended, see
+     [Build from source](#-build-from-source) below) — Smart App Control does not
+     block this.
+  2. Turn Smart App Control off (**Windows Security → App & browser control →
+     Smart App Control settings → Off**). ⚠️ Note: this switch is *one-way* —
+     once off it can only be re-enabled by reinstalling Windows.
+
+Your antivirus may also flag the exe once — this is a common false positive for
+PyInstaller-bundled apps. The full source is in this repo if you want to inspect
+or build it yourself.
 
 ## 🚀 Usage
 
