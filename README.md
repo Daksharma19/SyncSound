@@ -80,11 +80,19 @@ artifacts.
 Requires **Python 3.10+** on Windows.
 
 ```powershell
-git clone <your-repo-url>
-cd <repo>
-pip install -r syncSound/requirements.txt
+git clone https://github.com/Daksharma19/SyncSound.git
+cd SyncSound
 
-# Run from source:
+# create virtual environment and activate it 
+python -m venv venv
+
+# for windows
+.\venv\Scripts\activate
+
+# for macOs
+source venv/bin/activate
+
+pip install -r syncSound/requirements.txt
 python syncSound/main.py
 
 # Or build the standalone exe:
