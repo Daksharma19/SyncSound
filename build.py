@@ -42,6 +42,8 @@ def main() -> int:
         "--name", "SyncSound",
         "--icon", ICON,
         "--collect-all", "soundcard",  # bundle soundcard's cffi backend + data
+        "--collect-all", "pycaw",      # Core Audio bindings (endpoint volume)
+        "--collect-all", "comtypes",   # COM support pycaw depends on
         "--hidden-import", "pystray._win32",
         "--paths", SRC,                # resolve sibling modules (audio, devices, ...)
         ENTRY,

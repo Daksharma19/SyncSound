@@ -51,12 +51,16 @@ class MainWindow:
         tk.Label(header, text="Route system audio to multiple outputs at once",
                  font=("Segoe UI", 10), fg=MUTED, bg=BG).pack(anchor="w")
 
-        body = tk.Frame(self.root, bg=BG)
+        # Draggable divider (the sash) lets you resize the two panels to read
+        # full device names.
+        body = tk.PanedWindow(
+            self.root, orient="horizontal", bg=BG, bd=0,
+            sashwidth=10, sashrelief="raised", sashpad=2, opaqueresize=True,
+        )
         body.pack(fill="both", expand=True, padx=20, pady=10)
 
         # ---- Devices panel ----
         dev_panel = tk.Frame(body, bg=PANEL)
-        dev_panel.pack(side="left", fill="both", expand=True, padx=(0, 8))
         dev_head = tk.Frame(dev_panel, bg=PANEL)
         dev_head.pack(fill="x", padx=12, pady=(10, 4))
         tk.Label(dev_head, text="Output Devices", font=("Segoe UI", 12, "bold"),
@@ -70,7 +74,6 @@ class MainWindow:
 
         # ---- Groups panel ----
         grp_panel = tk.Frame(body, bg=PANEL)
-        grp_panel.pack(side="right", fill="both", expand=True, padx=(8, 0))
         grp_head = tk.Frame(grp_panel, bg=PANEL)
         grp_head.pack(fill="x", padx=12, pady=(10, 4))
         tk.Label(grp_head, text="Groups", font=("Segoe UI", 12, "bold"),
@@ -81,6 +84,10 @@ class MainWindow:
 
         self.grp_container = tk.Frame(grp_panel, bg=PANEL)
         self.grp_container.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+
+        # Add both panels to the resizable pane (drag the divider to read names).
+        body.add(dev_panel, minsize=160, width=300, stretch="always")
+        body.add(grp_panel, minsize=160, stretch="always")
 
         # ---- Status bar ----
         self.status = tk.Label(self.root, text="", font=("Segoe UI", 9),
@@ -101,8 +108,12 @@ class MainWindow:
             self.controller.on_create_group(name.strip(), checked)
 
     # ------------------------------------------------------------------
-    def render(self, devices, groups, active_ids):
-        """Rebuild device + group panels from current model state."""
+    def render(self, devices, groups, active_ids, device_volumes=None):
+        """Rebuild device + group panels from current model state.
+
+        device_volumes: {device_id -> current Windows volume 0.0–1.0}.
+        """
+        self._device_volumes = device_volumes or {}
         self._render_devices(devices)
         self._render_groups(groups, devices, active_ids)
 
@@ -160,10 +171,33 @@ class MainWindow:
                       bg="#273449", fg=DANGER, relief="flat",
                       activebackground="#273449", cursor="hand2").pack(side="right")
 
-            devnames = ", ".join(name_by_id.get(i, "?") for i in g.device_ids) or "no devices"
-            tk.Label(card, text=devnames, font=("Segoe UI", 9), fg=MUTED,
-                     bg="#273449", wraplength=240, justify="left", anchor="w").pack(
-                fill="x", padx=10, pady=(0, 4))
+            if not g.device_ids:
+                tk.Label(card, text="no devices", font=("Segoe UI", 9), fg=MUTED,
+                         bg="#273449", anchor="w").pack(fill="x", padx=10, pady=(0, 4))
+
+            # Per-device sliders reflect each device's real Windows volume.
+            device_scales = []
+            dev_vols = [self._device_volumes.get(i, 1.0) for i in g.device_ids]
+            master_init = max(dev_vols) if dev_vols else 1.0
+
+            # Master = "set all devices in this group to this level". Moving it
+            # drives every per-device slider, which in turn sets the OS volume.
+            self._volume_row(
+                card, "Master", master_init,
+                lambda frac, scales=device_scales: [
+                    s.set(int(round(frac * 100))) for s in scales
+                ],
+                bold=True,
+            )
+
+            for dev_id in g.device_ids:
+                dname = name_by_id.get(dev_id, "?")
+                scale = self._volume_row(
+                    card, dname,
+                    self._device_volumes.get(dev_id, 1.0),
+                    lambda frac, gid=g.id, did=dev_id: self._set_device_volume(gid, did, frac),
+                )
+                device_scales.append(scale)
 
             btns = tk.Frame(card, bg="#273449")
             btns.pack(fill="x", padx=10, pady=(0, 8))
@@ -177,6 +211,49 @@ class MainWindow:
                       cursor="hand2").pack(side="left", padx=6)
 
     # ------------------------------------------------------------------
+    def _volume_row(self, parent, label, initial_frac, on_change, bold=False):
+        """A labelled 0–100% volume slider. `on_change(frac)` fires on drag.
+
+        The full device name is shown on its own line above the slider so it is
+        never truncated, regardless of how narrow the panel is.
+        """
+        font = ("Segoe UI", 9, "bold" if bold else "normal")
+        name = tk.Label(parent, text=label, font=font,
+                        fg=TEXT if bold else MUTED, bg="#273449",
+                        anchor="w", justify="left", wraplength=1)
+        name.pack(fill="x", padx=10, pady=(3, 0))
+        # Wrap long names to the panel width instead of clipping them.
+        name.bind("<Configure>",
+                  lambda e, w=name: w.configure(wraplength=max(40, e.width - 4)))
+
+        line = tk.Frame(parent, bg="#273449")
+        line.pack(fill="x", padx=10, pady=(0, 2))
+
+        pct = tk.Label(line, text=f"{int(round(initial_frac * 100))}%",
+                       font=("Segoe UI", 8), fg=MUTED, bg="#273449", width=4)
+        pct.pack(side="right")
+
+        scale = tk.Scale(
+            line, from_=0, to=100, orient="horizontal", showvalue=False,
+            bg="#273449", fg=TEXT, troughcolor="#0f172a", highlightthickness=0,
+            sliderrelief="flat", bd=0, sliderlength=14, width=10,
+            activebackground=ACCENT,
+        )
+        scale.set(int(round(initial_frac * 100)))  # set BEFORE wiring command
+        scale.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        def _on(val):
+            frac = int(float(val)) / 100.0
+            pct.configure(text=f"{int(float(val))}%")
+            on_change(frac)
+
+        scale.configure(command=_on)
+        return scale
+
+    def _set_device_volume(self, gid, did, frac):
+        if self.controller.on_set_device_volume:
+            self.controller.on_set_device_volume(gid, did, frac)
+
     def _toggle(self, gid):
         if self.controller.on_toggle_group:
             self.controller.on_toggle_group(gid)
@@ -202,6 +279,16 @@ class MainWindow:
     def show_error(self, title: str, message: str):
         self.show()
         messagebox.showerror(title, message, parent=self.root)
+
+    def set_window_icon(self, pil_image):
+        """Use the given PIL image as the title-bar / taskbar icon (match tray)."""
+        try:
+            from PIL import ImageTk
+            # Keep a reference or Tk garbage-collects the image and drops the icon.
+            self._icon_photo = ImageTk.PhotoImage(pil_image)
+            self.root.iconphoto(True, self._icon_photo)
+        except Exception:
+            log.exception("Could not set window icon")
 
     def show(self):
         self.root.deiconify()

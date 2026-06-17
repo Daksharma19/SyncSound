@@ -11,6 +11,7 @@ stall the recorder (which would otherwise overflow and produce gaps/crackle).
 """
 from __future__ import annotations
 
+import ctypes
 import logging
 import queue
 import threading
@@ -18,6 +19,26 @@ import warnings
 from typing import Callable, Dict, List, Optional
 
 import numpy as np
+
+
+def _co_initialize():
+    """Initialise COM (multithreaded) on the current worker thread.
+
+    soundcard's MediaFoundation backend needs COM on the thread it runs on.
+    Since we also load comtypes (for volume control), soundcard no longer does
+    this for us on background threads, so we do it explicitly here.
+    """
+    try:
+        ctypes.windll.ole32.CoInitializeEx(None, 0)  # 0 = COINIT_MULTITHREADED
+    except Exception:
+        pass
+
+
+def _co_uninitialize():
+    try:
+        ctypes.windll.ole32.CoUninitialize()
+    except Exception:
+        pass
 
 try:
     import soundcard as sc
@@ -73,6 +94,7 @@ class _Target:
         self.thread.start()
 
     def _run(self):
+        _co_initialize()
         try:
             player_cm = self.speaker.player(
                 samplerate=SAMPLERATE, channels=CHANNELS, blocksize=BLOCK
@@ -182,6 +204,7 @@ class GroupStream:
             self.running = True
 
     def _run(self):
+        _co_initialize()
         try:
             mic = sc.get_microphone(self.loopback_id, include_loopback=True)
         except Exception as e:

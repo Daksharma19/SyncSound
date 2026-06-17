@@ -46,8 +46,10 @@ logging.basicConfig(
 log = logging.getLogger("syncSound.main")
 
 from assets.icon import make_icon  # noqa: E402
+# Import devices (which loads comtypes) BEFORE audio (which loads soundcard):
+# both initialise COM at import and must do so in this order. See devices.py.
+from devices import DeviceManager, EndpointVolume  # noqa: E402
 from audio import AudioRouter, LoopbackError  # noqa: E402
-from devices import DeviceManager  # noqa: E402
 from groups import GroupManager  # noqa: E402
 from ui import MainWindow  # noqa: E402
 
@@ -55,21 +57,35 @@ import pystray  # noqa: E402
 from pystray import Menu, MenuItem  # noqa: E402
 
 
+def _set_app_user_model_id():
+    """Tell Windows this is its own app so the taskbar uses our window icon
+    instead of the host pythonw.exe / generic script icon."""
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SyncSound.App")
+    except Exception:
+        log.debug("Could not set AppUserModelID", exc_info=True)
+
+
 class App:
     def __init__(self):
+        _set_app_user_model_id()
         self.device_manager = DeviceManager()
         self.group_manager = GroupManager(GROUPS_PATH)
+        self.endpoint_volume = EndpointVolume()
         self.router = AudioRouter(
             self.device_manager, on_device_failed=self._on_device_failed
         )
 
         self.window = MainWindow(self)
+        self.window.set_window_icon(self._load_icon_image())
         # Wire UI callbacks.
         self.on_refresh = self.refresh
         self.on_create_group = self.create_group
         self.on_delete_group = self.delete_group
         self.on_toggle_group = self.toggle_group
         self.on_assign_devices = self.assign_devices
+        self.on_set_device_volume = self.set_device_volume
 
         self.tray: pystray.Icon | None = None
         self._build_tray()
@@ -77,6 +93,15 @@ class App:
         # Initial scan.
         self.device_manager.refresh()
         self._rerender()
+
+        # Diagnostic: confirm Windows volume control is wired up (useful when
+        # debugging a packaged build where COM bundling can differ).
+        default = self.device_manager.default_device()
+        log.info(
+            "Volume control available=%s; default device volume=%s",
+            self.endpoint_volume.available(),
+            self.endpoint_volume.get_volume(default.id) if default else None,
+        )
 
     # ------------------------------------------------------------------
     # Model operations
@@ -102,6 +127,12 @@ class App:
         self.group_manager.delete(group_id)
         self._rerender()
         self._update_tray_menu()
+
+    def set_device_volume(self, group_id, device_id, volume):
+        """Set a device's actual Windows volume (works for any device,
+        including the default capture source)."""
+        if not self.endpoint_volume.set_volume(device_id, volume):
+            self.window.set_status("Could not set device volume.", error=True)
 
     def assign_devices(self, group_id, device_ids):
         self.group_manager.set_devices(group_id, device_ids)
@@ -148,8 +179,14 @@ class App:
     # ------------------------------------------------------------------
     def _rerender(self):
         active_ids = {g.id for g in self.group_manager.groups if g.active}
+        # Current Windows volume per device, so sliders reflect reality.
+        volumes = {}
+        for d in self.device_manager.devices:
+            v = self.endpoint_volume.get_volume(d.id)
+            volumes[d.id] = 1.0 if v is None else v
         self.window.render(
-            self.device_manager.devices, self.group_manager.groups, active_ids
+            self.device_manager.devices, self.group_manager.groups,
+            active_ids, volumes,
         )
 
     # ------------------------------------------------------------------

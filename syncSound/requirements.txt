@@ -2,3 +2,5 @@ soundcard
 numpy
 pystray
 Pillow
+pycaw
+comtypes
