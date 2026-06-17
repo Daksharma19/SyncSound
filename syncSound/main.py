@@ -67,9 +67,47 @@ def _set_app_user_model_id():
         log.debug("Could not set AppUserModelID", exc_info=True)
 
 
+def _ensure_desktop_shortcut():
+    """Create a desktop shortcut to the exe on first run of a packaged build.
+
+    A standalone exe installs nothing, so without this there is no shortcut.
+    Only runs once (tracked by a marker file) so a user who deletes the
+    shortcut won't have it reappear, and never runs when started from source.
+    """
+    if not _FROZEN:
+        return
+    marker = os.path.join(DATA_DIR, ".shortcut_created")
+    if os.path.exists(marker):
+        return
+    try:
+        import comtypes.client
+        # dynamic=True uses late-bound IDispatch so chained calls like
+        # CreateShortcut(...).Save() work (a typed wrapper returns a bare
+        # IDispatch without these methods).
+        shell = comtypes.client.CreateObject("WScript.Shell", dynamic=True)
+        desktop = shell.SpecialFolders("Desktop")  # handles OneDrive redirection
+        link = shell.CreateShortcut(os.path.join(desktop, "SyncSound.lnk"))
+        link.TargetPath = sys.executable                       # the exe itself
+        link.WorkingDirectory = os.path.dirname(sys.executable)
+        link.IconLocation = sys.executable
+        link.Description = "SyncSound — route audio to multiple outputs"
+        link.Save()
+        log.info("Created desktop shortcut for SyncSound")
+    except Exception:
+        log.exception("Could not create desktop shortcut")
+    finally:
+        # Mark as attempted regardless, so we don't retry every launch.
+        try:
+            with open(marker, "w", encoding="utf-8") as f:
+                f.write("1")
+        except Exception:
+            pass
+
+
 class App:
     def __init__(self):
         _set_app_user_model_id()
+        _ensure_desktop_shortcut()
         self.device_manager = DeviceManager()
         self.group_manager = GroupManager(GROUPS_PATH)
         self.endpoint_volume = EndpointVolume()
