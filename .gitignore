@@ -1,0 +1,23 @@
+# PyInstaller build output (the exe ships via GitHub Releases, not the repo)
+build/
+dist/
+*.spec
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# SyncSound runtime data (also written to %APPDATA%\SyncSound when frozen)
+syncSound.log
+groups.json
+syncSound/assets/icon.ico
+
+# OS / editor cruft
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
